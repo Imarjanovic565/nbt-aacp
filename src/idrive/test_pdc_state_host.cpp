@@ -99,6 +99,14 @@ struct Car {
 
 int main()
 {
+    check(parkingDisplayStatus("{\"PDCStatus\":1}") == 1, "PDC active");
+    check(parkingDisplayStatus(" \n{ \"PDCStatus\" : 2 }\t") == 2, "PDC inactive");
+    const char* badPdc[] = {0, "", "{", "{}", "{\"error\":1}", "{\"PDCStatus\":-1}",
+        "{\"PDCStatus\":-2}", "{\"PDCStatus\":0}", "{\"PDCStatus\":3}", "{\"PDCStatus\":12}",
+        "{\"PDCStatus\":1.0}", "{\"PDCStatus\":\"2\"}", "{\"PDCStatus\":1",
+        "{\"PDCStatus\":1}x", "{\"PDCStatus\":1,\"PDCStatus\":2}"};
+    for (unsigned i=0; i<sizeof(badPdc)/sizeof(badPdc[0]); ++i)
+        check(parkingDisplayStatus(badPdc[i]) == -1, "ignore invalid PDC message");
     check(carNumber("{\"gear\":2}") == 2 && carNumber("{\"PDCStatus\":1}") == 1 && carNumber("{\"gear\":15}") == 15,
           "carNumber reads the CDS values");
     check(carNumber("") == -1 && carNumber("{\"error\":}") == -1 && carNumber(0) == -1, "carNumber: no number = -1");
@@ -416,6 +424,10 @@ int main()
         c.poll(9250);
         check(before && during && back && !c.linesOff, "the lines: there without a session, off with one from the next poll on, back when it is over");
     }
+    check(carNumber("{\"PDCStatus\":-1}") == -1, "negative PDC status cannot activate parking");
+    check(carNumber("{\"PDCStatus\":-2}") == -1, "negative PDC status cannot end parking");
+    check(carNumber("{\"gear\":-2}") == -1, "negative gear cannot select reverse");
+    check(!parkCloseToOurs(kParkAsked, false, true), "disconnection plus a driver key cancels a pending return");
     // the parking display's close (car 2026-12-22, f10test41): opened at 58.271 over iDrive's page, the phone's picture ready
     // and the show request at 58.965, closed at 79.473: iDrive's page, CarPlay opened by hand at 83.941
     check(parkCloseToOurs(kParkOurs, false, true), "our page was under it: back to it, as before");

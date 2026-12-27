@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- "CarPlay / Android Auto": applicationType "CarSharing" (user 2026-12-06: no menu entry anywhere, and ConnectedDrive
-     left alone; the page is opened by a long BACK and "Bring session to front"). Application 16 in HmiMain3D's
-     hmigen_generationrules.pbg, whose main-menu row only exists with car sharing coded, so no row of iDrive's leads to
-     our page. Every id in this file is unique across actions, models, components, states and events (car 2026-11-12: a
+<!-- Parking-return variant: use the TerminalUI app category so iDrive can restore the previous screen after PDC.
+     Every id in this file is unique across actions, models, components, states and events (car 2026-11-12: a
      model with an action's id broke that action). Checkboxes are raActions with an raBoolModel; the plugin handles the
      action and sets the model. The main page: hold state 13 (iDrive's TerminalUI page type, nothing selectable), opened
      by the entry and by the plugin's actionEvent 785. OPTION there: Settings, page 40.
@@ -18,7 +16,7 @@
      column 2 the device; any number of rows.
      Ids: a choice k has 4000 + 20 k .. + 19, other new ones 4400 .., labels 5000 .., text models 6000 .. -->
 <pluginApps>
-  <pluginApp applicationType="CarSharing" applicationWeight="200" text="CarPlay / Android Auto">
+  <pluginApp applicationType="TerminalUI" applicationWeight="200" text="CarPlay / Android Auto">
     <entryButton id="1" action="2" model="3"/>
     <actions>
       <hmiAction id="2" target="13"/>

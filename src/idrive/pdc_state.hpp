@@ -15,6 +15,7 @@
 #define PDC_STATE_HPP
 
 #include "oe_probe.hpp"
+#include <string.h>
 
 enum {
     kGearReverse = 2,        // CDS driving.gear '{"gear":2}' (car 2026-12-13: 1 N, 2 R, 3 P, 5 and up D)
@@ -26,14 +27,45 @@ inline int carNumber(const char* text)
 {
     if (!text)
         return -1;
-    while (*text && (*text < '0' || *text > '9'))
+    while (*text && (*text < '0' || *text > '9')) {
+        if (*text == '-' && text[1] >= '0' && text[1] <= '9')
+            return -1;
         ++text;
+    }
     if (!*text)
         return -1;
     int n = 0;
     while (*text >= '0' && *text <= '9' && n < 100000)
         n = n * 10 + (*text++ - '0');
     return n;
+}
+
+// Accept the documented single-property CDS message. Unknown or malformed input
+// must leave both the plugin state and the decoder's last valid observation intact.
+inline int parkingDisplayStatus(const char* message)
+{
+    if (!message)
+        return -1;
+    const char* whitespace = " \t\r\n";
+    const char* field = "\"PDCStatus\"";
+    const char* p = message + strspn(message, whitespace);
+    if (*p++ != '{')
+        return -1;
+    p += strspn(p, whitespace);
+    if (strncmp(p, field, strlen(field)) != 0)
+        return -1;
+    p += strlen(field);
+    p += strspn(p, whitespace);
+    if (*p++ != ':')
+        return -1;
+    p += strspn(p, whitespace);
+    if (*p != '1' && *p != '2')
+        return -1;
+    const int status = *p++ - '0';
+    p += strspn(p, whitespace);
+    if (*p++ != '}')
+        return -1;
+    return p[strspn(p, whitespace)] == 0 ? status : -1;
 }
 
 // iDrive opening one of its camera displays: the picture has to go now, before the camera's picture starts. The park

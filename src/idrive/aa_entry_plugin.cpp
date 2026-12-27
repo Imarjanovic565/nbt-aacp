@@ -715,9 +715,14 @@ void pdcTakenOff(){
     plog("parking assistant: our page has the focus, taken as off (the car sent no off), gear",g_gear);
 }
 bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
+    char text[160];
+    cdsText(v,text,sizeof(text));
+    if (strlen(text) == sizeof(text)-1)
+        return true;  // the CDS message may have been truncated
+    const int st=parkingDisplayStatus(text);
+    if (st < 0)
+        return true;
     cdsLog("sensors.PDCStatus",kPdcFile,v);
-    char text[160];cdsText(v,text,sizeof(text));
-    const int st=carNumber(text);
     if(st==1)pdcOn("parking assistant on, Android Auto was on screen");
     else if(st==2){
         g_pdcActive=false;
