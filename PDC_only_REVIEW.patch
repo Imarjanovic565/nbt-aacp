@@ -1,0 +1,135 @@
+diff --git a/src/idrive/NbtAndroidAuto.xml b/src/idrive/NbtAndroidAuto.xml
+index 560e7ad..970e228 100644
+--- a/src/idrive/NbtAndroidAuto.xml
++++ b/src/idrive/NbtAndroidAuto.xml
+@@ -1,8 +1,6 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+-<!-- "CarPlay / Android Auto": applicationType "CarSharing" (user 2026-12-06: no menu entry anywhere, and ConnectedDrive
+-     left alone; the page is opened by a long BACK and "Bring session to front"). Application 16 in HmiMain3D's
+-     hmigen_generationrules.pbg, whose main-menu row only exists with car sharing coded, so no row of iDrive's leads to
+-     our page. Every id in this file is unique across actions, models, components, states and events (car 2026-11-12: a
++<!-- Parking-return variant: use the TerminalUI app category so iDrive can restore the previous screen after PDC.
++     Every id in this file is unique across actions, models, components, states and events (car 2026-11-12: a
+      model with an action's id broke that action). Checkboxes are raActions with an raBoolModel; the plugin handles the
+      action and sets the model. The main page: hold state 13 (iDrive's TerminalUI page type, nothing selectable), opened
+      by the entry and by the plugin's actionEvent 785. OPTION there: Settings, page 40.
+@@ -18,7 +16,7 @@
+      column 2 the device; any number of rows.
+      Ids: a choice k has 4000 + 20 k .. + 19, other new ones 4400 .., labels 5000 .., text models 6000 .. -->
+ <pluginApps>
+-  <pluginApp applicationType="CarSharing" applicationWeight="200" text="CarPlay / Android Auto">
++  <pluginApp applicationType="TerminalUI" applicationWeight="200" text="CarPlay / Android Auto">
+     <entryButton id="1" action="2" model="3"/>
+     <actions>
+       <hmiAction id="2" target="13"/>
+diff --git a/src/idrive/aa_entry_plugin.cpp b/src/idrive/aa_entry_plugin.cpp
+index ee5ae2a..e858cdd 100644
+--- a/src/idrive/aa_entry_plugin.cpp
++++ b/src/idrive/aa_entry_plugin.cpp
+@@ -715,9 +715,14 @@ void pdcTakenOff(){
+     plog("parking assistant: our page has the focus, taken as off (the car sent no off), gear",g_gear);
+ }
+ bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
++    char text[160];
++    cdsText(v,text,sizeof(text));
++    if (strlen(text) == sizeof(text)-1)
++        return true;  // the CDS message may have been truncated
++    const int st=parkingDisplayStatus(text);
++    if (st < 0)
++        return true;
+     cdsLog("sensors.PDCStatus",kPdcFile,v);
+-    char text[160];cdsText(v,text,sizeof(text));
+-    const int st=carNumber(text);
+     if(st==1)pdcOn("parking assistant on, Android Auto was on screen");
+     else if(st==2){
+         g_pdcActive=false;
+diff --git a/src/idrive/pdc_state.hpp b/src/idrive/pdc_state.hpp
+index 08896e4..4b52898 100644
+--- a/src/idrive/pdc_state.hpp
++++ b/src/idrive/pdc_state.hpp
+@@ -15,6 +15,7 @@
+ #define PDC_STATE_HPP
+ 
+ #include "oe_probe.hpp"
++#include <string.h>
+ 
+ enum {
+     kGearReverse = 2,        // CDS driving.gear '{"gear":2}' (car 2026-12-13: 1 N, 2 R, 3 P, 5 and up D)
+@@ -26,8 +27,11 @@ inline int carNumber(const char* text)
+ {
+     if (!text)
+         return -1;
+-    while (*text && (*text < '0' || *text > '9'))
++    while (*text && (*text < '0' || *text > '9')) {
++        if (*text == '-' && text[1] >= '0' && text[1] <= '9')
++            return -1;
+         ++text;
++    }
+     if (!*text)
+         return -1;
+     int n = 0;
+@@ -36,6 +40,34 @@ inline int carNumber(const char* text)
+     return n;
+ }
+ 
++// Accept the documented single-property CDS message. Unknown or malformed input
++// must leave both the plugin state and the decoder's last valid observation intact.
++inline int parkingDisplayStatus(const char* message)
++{
++    if (!message)
++        return -1;
++    const char* whitespace = " \t\r\n";
++    const char* field = "\"PDCStatus\"";
++    const char* p = message + strspn(message, whitespace);
++    if (*p++ != '{')
++        return -1;
++    p += strspn(p, whitespace);
++    if (strncmp(p, field, strlen(field)) != 0)
++        return -1;
++    p += strlen(field);
++    p += strspn(p, whitespace);
++    if (*p++ != ':')
++        return -1;
++    p += strspn(p, whitespace);
++    if (*p != '1' && *p != '2')
++        return -1;
++    const int status = *p++ - '0';
++    p += strspn(p, whitespace);
++    if (*p++ != '}')
++        return -1;
++    return p[strspn(p, whitespace)] == 0 ? status : -1;
++}
++
+ // iDrive opening one of its camera displays: the picture has to go now, before the camera's picture starts. The park
+ // display always counts; the side view and night vision (the other two macro applications) when they open over our
+ // page. Car 2026-12-17: the side view opened over CarPlay at 942.631 and the picture stayed until 943.223 (the
+diff --git a/src/idrive/test_pdc_state_host.cpp b/src/idrive/test_pdc_state_host.cpp
+index 46829f9..2fcba18 100644
+--- a/src/idrive/test_pdc_state_host.cpp
++++ b/src/idrive/test_pdc_state_host.cpp
+@@ -99,6 +99,14 @@ struct Car {
+ 
+ int main()
+ {
++    check(parkingDisplayStatus("{\"PDCStatus\":1}") == 1, "PDC active");
++    check(parkingDisplayStatus(" \n{ \"PDCStatus\" : 2 }\t") == 2, "PDC inactive");
++    const char* badPdc[] = {0, "", "{", "{}", "{\"error\":1}", "{\"PDCStatus\":-1}",
++        "{\"PDCStatus\":-2}", "{\"PDCStatus\":0}", "{\"PDCStatus\":3}", "{\"PDCStatus\":12}",
++        "{\"PDCStatus\":1.0}", "{\"PDCStatus\":\"2\"}", "{\"PDCStatus\":1",
++        "{\"PDCStatus\":1}x", "{\"PDCStatus\":1,\"PDCStatus\":2}"};
++    for (unsigned i=0; i<sizeof(badPdc)/sizeof(badPdc[0]); ++i)
++        check(parkingDisplayStatus(badPdc[i]) == -1, "ignore invalid PDC message");
+     check(carNumber("{\"gear\":2}") == 2 && carNumber("{\"PDCStatus\":1}") == 1 && carNumber("{\"gear\":15}") == 15,
+           "carNumber reads the CDS values");
+     check(carNumber("") == -1 && carNumber("{\"error\":}") == -1 && carNumber(0) == -1, "carNumber: no number = -1");
+@@ -416,6 +424,10 @@ int main()
+         c.poll(9250);
+         check(before && during && back && !c.linesOff, "the lines: there without a session, off with one from the next poll on, back when it is over");
+     }
++    check(carNumber("{\"PDCStatus\":-1}") == -1, "negative PDC status cannot activate parking");
++    check(carNumber("{\"PDCStatus\":-2}") == -1, "negative PDC status cannot end parking");
++    check(carNumber("{\"gear\":-2}") == -1, "negative gear cannot select reverse");
++    check(!parkCloseToOurs(kParkAsked, false, true), "disconnection plus a driver key cancels a pending return");
+     // the parking display's close (car 2026-12-22, f10test41): opened at 58.271 over iDrive's page, the phone's picture ready
+     // and the show request at 58.965, closed at 79.473: iDrive's page, CarPlay opened by hand at 83.941
+     check(parkCloseToOurs(kParkOurs, false, true), "our page was under it: back to it, as before");
