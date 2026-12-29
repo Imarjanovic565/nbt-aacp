@@ -282,7 +282,8 @@ static void report(const char* state, unsigned session)
         chmod(HMI_STATE_FILE ".tmp", 0644);
         rename(HMI_STATE_FILE ".tmp", HMI_STATE_FILE);
     }
-    snprintf(g_last_state, sizeof(g_last_state), "%s", state);
+    if (state != g_last_state)   /* keep_reported can pass this same buffer */
+        snprintf(g_last_state, sizeof(g_last_state), "%s", state);
     g_last_report = ms();
     /* the session's stage (step below) belongs to a session: gone when there is none */
     if (strcmp(state, "connecting") && strcmp(state, "starting_decoder") && strcmp(state, "running"))
@@ -2048,8 +2049,11 @@ int main(int argc, char** argv)
                 } else
                     printf("[native] nbt_carplay ended early (%d of %d): again in %d s\n", carplay_failures,
                            CARPLAY_TRIES, wait_s);
-                for (t = 0; t < wait_s && !stopping; ++t)
+                /* The HMI treats a state older than 8 s as a dead service; keep it alive during retry backoff. */
+                for (t = 0; t < wait_s && !stopping; ++t) {
                     sleep(1);
+                    keep_reported(session);
+                }
                 continue;
             }
             if (!stopping)
